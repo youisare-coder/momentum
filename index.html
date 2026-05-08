@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>兩車線性碰撞模擬器</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1"></script>
+
+<style>
+    body{
+        font-family: Arial, "Microsoft JhengHei", sans-serif;
+        background:#f2f2f2;
+        margin:20px;
+    }
+
+    h1{
+        text-align:center;
+    }
+
+    .container{
+        display:flex;
+        flex-wrap:wrap;
+        gap:20px;
+    }
+
+    .panel{
+        background:white;
+        padding:15px;
+        border-radius:12px;
+        box-shadow:0 0 10px rgba(0,0,0,0.15);
+    }
+
+    .controls{
+        width:330px;
+    }
+
+    .simulator{
+        flex:1;
+        min-width:650px;
+    }
+
+    label{
+        display:block;
+        margin-top:10px;
+        font-weight:bold;
+    }
+
+    input{
+        width:100%;
+        padding:6px;
+        margin-top:3px;
+        box-sizing:border-box;
+    }
+
+    button{
+        margin-top:10px;
+        padding:10px;
+        width:100%;
+        font-size:16px;
+        cursor:pointer;
+        border:none;
+        border-radius:8px;
+        background:#333;
+        color:white;
+    }
+
+    button:hover{
+        background:#555;
+    }
+
+    .buttonRow{
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:8px;
+    }
+
+    #world{
+        background:#ffffff;
+        border:2px solid #333;
+        width:100%;
+        height:260px;
+        position:relative;
+        overflow:hidden;
+        margin-bottom:15px;
+    }
+
+    #road{
+        position:absolute;
+        left:0;
+        bottom:80px;
+        width:100%;
+        height:6px;
+        background:#555;
+    }
+
+    .car{
+        width:100px;
+        height:60px;
+        position:absolute;
+        top:125px;
+    }
+
+    .carBody{
+        width:100px;
+        height:35px;
+        position:absolute;
+        top:10px;
+        border-radius:12px 18px 8px 8px;
+        color:white;
+        text-align:center;
+        line-height:35px;
+        font-weight:bold;
+        z-index:2;
+    }
+
+    #car1 .carBody{
+        background:#e74c3c;
+    }
+
+    #car2 .carBody{
+        background:#3498db;
+    }
+
+    .carBody::before{
+        content:"";
+        position:absolute;
+        left:25px;
+        top:-18px;
+        width:45px;
+        height:25px;
+        background:inherit;
+        border-radius:18px 18px 4px 4px;
+        z-index:-1;
+    }
+
+    .carBody::after{
+        content:"";
+        position:absolute;
+        left:35px;
+        top:-13px;
+        width:25px;
+        height:15px;
+        background:#dff6ff;
+        border-radius:8px 8px 2px 2px;
+    }
+
+    .wheel{
+        width:18px;
+        height:18px;
+        background:#222;
+        border-radius:50%;
+        position:absolute;
+        top:38px;
+        border:3px solid #555;
+        z-index:3;
+    }
+
+    .leftWheel{
+        left:15px;
+    }
+
+    .rightWheel{
+        right:15px;
+    }
+
+    .dataBox{
+        margin-top:15px;
+        background:#fafafa;
+        padding:10px;
+        border-radius:10px;
+        line-height:1.6;
+    }
+
+    canvas{
+        background:white;
+        margin-top:15px;
+        border-radius:10px;
+        padding:10px;
+    }
+
+    .note{
+        font-size:14px;
+        color:#555;
+        line-height:1.5;
+    }
+
+    .instruction{
+        font-size:14px;
+        color:#444;
+        background:#f7f7f7;
+        padding:10px;
+        border-radius:8px;
+        line-height:1.6;
+    }
+</style>
+</head>
+
+<body>
+
+<h1>兩車線性碰撞模擬器</h1>
+
+<div class="container">
+
+    <div class="panel controls">
+
+        <h2>參數設定</h2>
+
+        <label>車1質量 m₁ / kg</label>
+        <input type="number" id="m1" value="2" min="0.1" step="0.1">
+
+        <label>車1初速度 u₁ / m s⁻¹</label>
+        <input type="number" id="v1" value="5" step="0.1">
+
+        <label>車2質量 m₂ / kg</label>
+        <input type="number" id="m2" value="2" min="0.1" step="0.1">
+
+        <label>車2初速度 u₂ / m s⁻¹</label>
+        <input type="number" id="v2" value="-2" step="0.1">
+
+        <label>恢復係數 e</label>
+        <input type="number" id="e" value="1" step="0.1" min="0" max="1">
+
+        <p class="note">
+            e = 1：完全彈性碰撞<br>
+            e = 0：完全非彈性碰撞
+        </p>
+
+        <button onclick="startSimulation()">開始模擬</button>
+        <button onclick="pauseSimulation()" id="pauseButton">暫停</button>
+        <button onclick="resetSimulation()">重設模擬</button>
+
+        <h3>圖表控制</h3>
+
+        <div class="buttonRow">
+            <button onclick="zoomInChart()">放大圖表</button>
+            <button onclick="zoomOutChart()">縮小圖表</button>
+        </div>
+
+        <button onclick="showFullChart()">顯示全圖</button>
+
+        <div class="instruction">
+            <strong>圖表操作：</strong><br>
+            1. 在圖表上用滑鼠拖拉，可框選局部區域放大。<br>
+            2. 在圖表上滾動滑鼠滾輪，可放大或縮小。<br>
+            3. 按「顯示全圖」可一次回復完整圖表。
+        </div>
+
+        <div class="dataBox">
+            <h3>碰撞結果</h3>
+            <div id="result">
+                等待模擬...
+            </div>
+        </div>
+
+    </div>
+
+    <div class="panel simulator">
+
+        <div id="world">
+            <div id="road"></div>
+
+            <div class="car" id="car1">
+                <div class="carBody">車1</div>
+                <div class="wheel leftWheel"></div>
+                <div class="wheel rightWheel"></div>
+            </div>
+
+            <div class="car" id="car2">
+                <div class="carBody">車2</div>
+                <div class="wheel leftWheel"></div>
+                <div class="wheel rightWheel"></div>
+            </div>
+        </div>
+
+        <canvas id="velocityChart"></canvas>
+
+    </div>
+
+</div>
+
+<script>
+let car1 = document.getElementById("car1");
+let car2 = document.getElementById("car2");
+
+let pos1 = 50;
+let pos2 = 650;
+
+let velocity1 = 0;
+let velocity2 = 0;
+
+let animation;
+let running = false;
+let paused = false;
+let collided = false;
+
+let time = 0;
+let scale = 8;
+
+let timeData = [];
+let v1Data = [];
+let v2Data = [];
+
+let chart;
+
+const carWidth = 100;
+const dt = 0.02;
+
+function createChart(){
+    const ctx = document.getElementById("velocityChart");
+
+    chart = new Chart(ctx, {
+        type: "line",
+        data: {
+            labels: timeData,
+            datasets: [
+                {
+                    label: "車1速度 / m s⁻¹",
+                    data: v1Data,
+                    borderWidth: 2,
+                    pointRadius: 0
+                },
+                {
+                    label: "車2速度 / m s⁻¹",
+                    data: v2Data,
+                    borderWidth: 2,
+                    pointRadius: 0
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            animation: false,
+            scales: {
+                x: {
+                    type: "linear",
+                    title: {
+                        display: true,
+                        text: "時間 / s"
+                    }
+                },
+                y: {
+                    title: {
+                        display: true,
+                        text: "速度 / m s⁻¹"
+                    }
+                }
+            },
+            plugins: {
+                zoom: {
+                    limits: {
+                        x: {
+                            min: 0,
+                            max: 20
+                        }
+                    },
+                    pan: {
+                        enabled: true,
+                        mode: "xy"
+                    },
+                    zoom: {
+                        wheel: {
+                            enabled: true
+                        },
+                        pinch: {
+                            enabled: true
+                        },
+                        drag: {
+                            enabled: true,
+                            backgroundColor: "rgba(0, 0, 0, 0.12)",
+                            borderColor: "rgba(0, 0, 0, 0.4)",
+                            borderWidth: 1
+                        },
+                        mode: "xy"
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateChart(){
+    chart.data.datasets[0].data = timeData.map((t, i) => ({
+        x: t,
+        y: v1Data[i]
+    }));
+
+    chart.data.datasets[1].data = timeData.map((t, i) => ({
+        x: t,
+        y: v2Data[i]
+    }));
+
+    chart.update("none");
+}
+
+function zoomInChart(){
+    chart.zoom(1.3);
+}
+
+function zoomOutChart(){
+    chart.zoom(0.75);
+}
+
+function showFullChart(){
+    chart.resetZoom();
+
+    if(timeData.length > 0){
+        let maxTime = Math.max(...timeData);
+        let allSpeeds = v1Data.concat(v2Data);
+        let minSpeed = Math.min(...allSpeeds);
+        let maxSpeed = Math.max(...allSpeeds);
+
+        if(minSpeed === maxSpeed){
+            minSpeed -= 1;
+            maxSpeed += 1;
+        }
+
+        chart.options.scales.x.min = 0;
+        chart.options.scales.x.max = Math.max(2, maxTime);
+
+        chart.options.scales.y.min = minSpeed - 1;
+        chart.options.scales.y.max = maxSpeed + 1;
+    }else{
+        chart.options.scales.x.min = 0;
+        chart.options.scales.x.max = 8;
+        chart.options.scales.y.min = -10;
+        chart.options.scales.y.max = 10;
+    }
+
+    chart.update();
+}
+
+function resetSimulation(){
+    cancelAnimationFrame(animation);
+
+    running = false;
+    paused = false;
+    collided = false;
+
+    time = 0;
+
+    pos1 = 50;
+    pos2 = 650;
+
+    velocity1 = 0;
+    velocity2 = 0;
+
+    car1.style.left = pos1 + "px";
+    car2.style.left = pos2 + "px";
+
+    timeData = [];
+    v1Data = [];
+    v2Data = [];
+
+    chart.data.datasets[0].data = [];
+    chart.data.datasets[1].data = [];
+
+    chart.resetZoom();
+
+    chart.options.scales.x.min = 0;
+    chart.options.scales.x.max = 8;
+    chart.options.scales.y.min = -10;
+    chart.options.scales.y.max = 10;
+
+    chart.update();
+
+    document.getElementById("pauseButton").innerText = "暫停";
+    document.getElementById("result").innerHTML = "等待模擬...";
+}
+
+function startSimulation(){
+    cancelAnimationFrame(animation);
+
+    let m1 = parseFloat(document.getElementById("m1").value);
+    let m2 = parseFloat(document.getElementById("m2").value);
+    let e = parseFloat(document.getElementById("e").value);
+
+    if(m1 <= 0 || m2 <= 0){
+        alert("質量必須大於 0。");
+        return;
+    }
+
+    if(e < 0 || e > 1){
+        alert("恢復係數 e 必須介乎 0 至 1。");
+        return;
+    }
+
+    velocity1 = parseFloat(document.getElementById("v1").value);
+    velocity2 = parseFloat(document.getElementById("v2").value);
+
+    pos1 = 50;
+    pos2 = 650;
+
+    time = 0;
+    collided = false;
+    paused = false;
+    running = true;
+
+    timeData = [];
+    v1Data = [];
+    v2Data = [];
+
+    chart.data.datasets[0].data = [];
+    chart.data.datasets[1].data = [];
+
+    chart.resetZoom();
+    chart.options.scales.x.min = 0;
+    chart.options.scales.x.max = 8;
+    chart.options.scales.y.min = -10;
+    chart.options.scales.y.max = 10;
+    chart.update();
+
+    document.getElementById("pauseButton").innerText = "暫停";
+    document.getElementById("result").innerHTML = "模擬進行中...";
+
+    animate();
+}
+
+function pauseSimulation(){
+    if(!running){
+        return;
+    }
+
+    paused = !paused;
+
+    if(paused){
+        cancelAnimationFrame(animation);
+        document.getElementById("pauseButton").innerText = "繼續";
+    }else{
+        document.getElementById("pauseButton").innerText = "暫停";
+        animate();
+    }
+}
+
+function animate(){
+    if(paused){
+        return;
+    }
+
+    let m1 = parseFloat(document.getElementById("m1").value);
+    let m2 = parseFloat(document.getElementById("m2").value);
+    let e = parseFloat(document.getElementById("e").value);
+
+    time += dt;
+
+    pos1 += velocity1 * scale * dt;
+    pos2 += velocity2 * scale * dt;
+
+    car1.style.left = pos1 + "px";
+    car2.style.left = pos2 + "px";
+
+    if(!collided && pos1 + carWidth >= pos2){
+        collided = true;
+
+        let beforeMomentum = m1 * velocity1 + m2 * velocity2;
+        let beforeKE = 0.5 * m1 * velocity1 * velocity1 + 0.5 * m2 * velocity2 * velocity2;
+
+        let oldV1 = velocity1;
+        let oldV2 = velocity2;
+
+        let newV1 =
+            ((m1 - e * m2) * oldV1 + (1 + e) * m2 * oldV2)
+            / (m1 + m2);
+
+        let newV2 =
+            ((m2 - e * m1) * oldV2 + (1 + e) * m1 * oldV1)
+            / (m1 + m2);
+
+        velocity1 = newV1;
+        velocity2 = newV2;
+
+        let afterMomentum = m1 * velocity1 + m2 * velocity2;
+        let afterKE = 0.5 * m1 * velocity1 * velocity1 + 0.5 * m2 * velocity2 * velocity2;
+
+        document.getElementById("result").innerHTML = `
+            <strong>碰撞後速度</strong><br>
+            車1速度 v₁ = ${velocity1.toFixed(2)} m s⁻¹<br>
+            車2速度 v₂ = ${velocity2.toFixed(2)} m s⁻¹<br><br>
+
+            <strong>動量</strong><br>
+            碰撞前總動量 = ${beforeMomentum.toFixed(2)} kg m s⁻¹<br>
+            碰撞後總動量 = ${afterMomentum.toFixed(2)} kg m s⁻¹<br><br>
+
+            <strong>動能</strong><br>
+            碰撞前總動能 = ${beforeKE.toFixed(2)} J<br>
+            碰撞後總動能 = ${afterKE.toFixed(2)} J
+        `;
+    }
+
+    timeData.push(Number(time.toFixed(2)));
+    v1Data.push(velocity1);
+    v2Data.push(velocity2);
+
+    updateChart();
+
+    if(pos1 > 1000 || pos2 < -150 || time > 20){
+        running = false;
+        cancelAnimationFrame(animation);
+        showFullChart();
+        return;
+    }
+
+    animation = requestAnimationFrame(animate);
+}
+
+createChart();
+resetSimulation();
+</script>
+
+</body>
+</html>
